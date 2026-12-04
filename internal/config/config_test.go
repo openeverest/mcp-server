@@ -27,6 +27,23 @@ func TestFromEnv(t *testing.T) {
 	if cfg.RequestTimeout.String() != "30s" {
 		t.Fatalf("RequestTimeout = %s", cfg.RequestTimeout)
 	}
+	if cfg.Permission.String() != "read" {
+		t.Fatalf("Permission = %s", cfg.Permission)
+	}
+}
+
+func TestFromEnvReadsPermissionCeiling(t *testing.T) {
+	cfg, err := FromEnv(mapEnv(map[string]string{
+		"OPENEVEREST_URL":                "https://everest.example.test",
+		"OPENEVEREST_ACCESS_TOKEN":       "token",
+		"OPENEVEREST_PERMISSION_CEILING": "destructive",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Permission.String() != "destructive" {
+		t.Fatalf("Permission = %s", cfg.Permission)
+	}
 }
 
 func TestFromEnvRejectsInvalidConfiguration(t *testing.T) {
@@ -70,6 +87,15 @@ func TestFromEnvRejectsInvalidConfiguration(t *testing.T) {
 				"OPENEVEREST_REQUEST_TIMEOUT": "forever",
 			},
 			error: "must be a positive duration",
+		},
+		{
+			name: "invalid permission ceiling",
+			values: map[string]string{
+				"OPENEVEREST_URL":                "https://everest.example.test",
+				"OPENEVEREST_ACCESS_TOKEN":       "token",
+				"OPENEVEREST_PERMISSION_CEILING": "everything",
+			},
+			error: "unknown OpenEverest permission ceiling",
 		},
 	}
 	for _, test := range tests {

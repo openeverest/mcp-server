@@ -9,6 +9,7 @@
 package openeverest
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -22,6 +23,7 @@ import (
 )
 
 const maxResponseSize = 4 * 1024 * 1024
+const maxRequestSize = 1024 * 1024
 
 type Client struct {
 	http        *http.Client
@@ -53,11 +55,29 @@ func NewClient(cfg config.Config) (*Client, error) {
 }
 
 func (c *Client) Get(ctx context.Context, path string, query url.Values) (any, error) {
-	data, err := c.get(ctx, path, query)
+	return c.Request(ctx, http.MethodGet, path, query, nil)
+}
+
+func (c *Client) Request(ctx context.Context, method, path string, query url.Values, body any) (any, error) {
+	var requestBody []byte
+	var err error
+	if body != nil {
+		requestBody, err = json.Marshal(body)
+		if err != nil {
+			return nil, fmt.Errorf("encode OpenEverest request: %w", err)
+		}
+		if len(requestBody) > maxRequestSize {
+			return nil, fmt.Errorf("OpenEverest request exceeded %d bytes", maxRequestSize)
+		}
+	}
+	data, err := c.request(ctx, method, path, query, requestBody)
 	if err != nil {
 		return nil, err
 	}
-	decoder := json.NewDecoder(strings.NewReader(string(data)))
+	if len(bytes.TrimSpace(data)) == 0 {
+		return map[string]any{}, nil
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
 	var result any
 	if err := decoder.Decode(&result); err != nil {
@@ -66,16 +86,16 @@ func (c *Client) Get(ctx context.Context, path string, query url.Values) (any, e
 	return result, nil
 }
 
-func (c *Client) get(ctx context.Context, path string, query url.Values) ([]byte, error) {
-	data, status, err := c.doGET(ctx, path, query)
+func (c *Client) request(ctx context.Context, method, path string, query url.Values, body []byte) ([]byte, error) {
+	data, status, err := c.doRequest(ctx, method, path, query, body)
 	if err == nil || status != http.StatusUnauthorized || !c.credentials.Invalidate() {
 		return data, err
 	}
-	data, _, err = c.doGET(ctx, path, query)
+	data, _, err = c.doRequest(ctx, method, path, query, body)
 	return data, err
 }
 
-func (c *Client) doGET(ctx context.Context, path string, query url.Values) ([]byte, int, error) {
+func (c *Client) doRequest(ctx context.Context, method, path string, query url.Values, body []byte) ([]byte, int, error) {
 	token, err := c.credentials.Bearer(ctx)
 	if err != nil {
 		return nil, 0, err
@@ -87,12 +107,15 @@ func (c *Client) doGET(ctx context.Context, path string, query url.Values) ([]by
 	}
 	parsed.RawQuery = query.Encode()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, parsed.String(), nil)
+	req, err := http.NewRequestWithContext(ctx, method, parsed.String(), bytes.NewReader(body))
 	if err != nil {
 		return nil, 0, fmt.Errorf("create OpenEverest request: %w", err)
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/json")
+	if len(body) > 0 {
+		req.Header.Set("Content-Type", "application/json")
+	}
 
 	response, err := c.http.Do(req)
 	if err != nil {

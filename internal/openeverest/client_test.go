@@ -48,6 +48,46 @@ func TestClientUsesAccessTokenAndDecodesResponse(t *testing.T) {
 	}
 }
 
+func TestClientReplaysMutationBodyAfterTokenRefresh(t *testing.T) {
+	var requests atomic.Int32
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/auth/token":
+			_, _ = io.WriteString(w, `{"access_token":"refreshed","expires_in":900,"refresh_token":"refresh-2"}`)
+		case "/v1/clusters/prod/namespaces/demo/instances":
+			requests.Add(1)
+			var body map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Fatal(err)
+			}
+			if body["kind"] != "Instance" {
+				t.Errorf("body = %#v", body)
+			}
+			if r.Header.Get("Authorization") == "Bearer stale" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			_, _ = io.WriteString(w, `{"metadata":{"name":"db-1"}}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer api.Close()
+
+	client := newTestClient(t, api.URL, config.Config{
+		AccessToken:  "stale",
+		RefreshToken: "refresh-1",
+	})
+	_, err := client.Request(context.Background(), http.MethodPost,
+		"/clusters/prod/namespaces/demo/instances", nil, map[string]any{"kind": "Instance"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if requests.Load() != 2 {
+		t.Fatalf("mutation requests = %d, want 2", requests.Load())
+	}
+}
+
 func TestClientRefreshesAfterUnauthorized(t *testing.T) {
 	var requests atomic.Int32
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

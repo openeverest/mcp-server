@@ -13,6 +13,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/openeverest/mcp-server/internal/permission"
 )
 
 type Config struct {
@@ -22,6 +24,7 @@ type Config struct {
 	Username       string
 	Password       string
 	RequestTimeout time.Duration
+	Permission     permission.Level
 }
 
 func FromEnv(getenv func(string) string) (Config, error) {
@@ -33,6 +36,15 @@ func FromEnv(getenv func(string) string) (Config, error) {
 		Password:       getenv("OPENEVEREST_PASSWORD"),
 		RequestTimeout: 30 * time.Second,
 	}
+	ceiling := getenv("OPENEVEREST_PERMISSION_CEILING")
+	if ceiling == "" {
+		ceiling = permission.Read.String()
+	}
+	parsedCeiling, err := permission.Parse(ceiling)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.Permission = parsedCeiling
 	if value := getenv("OPENEVEREST_REQUEST_TIMEOUT"); value != "" {
 		timeout, err := time.ParseDuration(value)
 		if err != nil || timeout <= 0 {
@@ -69,6 +81,9 @@ func (c Config) Validate() error {
 	}
 	if c.RequestTimeout < 0 {
 		return fmt.Errorf("request timeout cannot be negative")
+	}
+	if c.Permission < permission.Read || c.Permission > permission.Admin {
+		return fmt.Errorf("invalid OpenEverest permission ceiling %d", c.Permission)
 	}
 	return nil
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/openeverest/mcp-server/internal/openeverest"
+	"github.com/openeverest/mcp-server/internal/permission"
 )
 
 const Version = "0.1.0-dev"
@@ -51,7 +52,23 @@ type eventArgs struct {
 	Continue   string `json:"continue,omitempty" jsonschema:"Opaque continuation token from a previous page"`
 }
 
-func New(client *openeverest.Client) *mcp.Server {
+type Option func(*options)
+
+type options struct {
+	permission permission.Level
+}
+
+func WithPermissionCeiling(level permission.Level) Option {
+	return func(options *options) {
+		options.permission = level
+	}
+}
+
+func New(client *openeverest.Client, opts ...Option) *mcp.Server {
+	options := options{permission: permission.Read}
+	for _, option := range opts {
+		option(&options)
+	}
 	server := mcp.NewServer(&mcp.Implementation{
 		Name:    "openeverest",
 		Version: Version,
@@ -97,6 +114,7 @@ func New(client *openeverest.Client) *mcp.Server {
 		}
 		return client.Get(ctx, "/clusters/"+url.PathEscape(in.Cluster)+"/events", query)
 	})
+	addMutationTools(server, client, options.permission)
 	return server
 }
 

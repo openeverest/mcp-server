@@ -1,0 +1,62 @@
+# Plugin MCP manifest
+
+An OpenEverest backend plugin can contribute typed MCP tools without changing
+the MCP server release. Publish the following JSON document at
+`/mcp/manifest.json` on the plugin backend:
+
+```json
+{
+  "version": "v1alpha1",
+  "tools": [
+    {
+      "name": "lookup",
+      "description": "Lookup an object",
+      "permission": "read",
+      "method": "GET",
+      "path": "/objects/{name}",
+      "pathParams": ["name"],
+      "queryParams": ["limit"],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {"type": "string"},
+          "limit": {"type": "integer", "minimum": 1, "maximum": 100}
+        },
+        "required": ["name"],
+        "additionalProperties": false
+      }
+    }
+  ]
+}
+```
+
+The manifest is reached through the existing OpenEverest plugin proxy. The
+proxy base and cluster are not repeated in operation paths.
+
+## Fields
+
+- `version`: currently `v1alpha1`.
+- `name`: a unique operation name for this plugin.
+- `description`: the text exposed to MCP clients.
+- `permission`: one of `read`, `operate`, `restore`, `configuration`,
+  `destructive`, or `admin`.
+- `method`: `GET`, `POST`, `PUT`, `PATCH`, or `DELETE`.
+- `path`: an absolute path relative to the plugin backend. It may contain
+  `{field}` placeholders declared in `pathParams`.
+- `pathParams`: argument fields substituted into escaped path segments.
+- `queryParams`: argument fields copied into query parameters when present.
+- `bodyField`: the argument field forwarded as the JSON request body.
+- `inputSchema`: a draft-07 or draft 2020-12 JSON Schema. Remote `$ref`
+  loading is not permitted.
+- `destructive`: sets the MCP `destructiveHint`.
+- `idempotent`: sets the MCP `idempotentHint`.
+
+Plugins must not publish absolute URLs, query strings, fragments, parent
+traversal, undeclared path parameters, duplicate tool names, or unsupported
+methods. Invalid manifests are rejected as a unit.
+
+Discovery registers only plugins visible through the OpenEverest plugin list
+and permitted through `plugin/<name>:use` or the plugin admin grant. It
+rechecks those conditions for every tool call, so upstream RBAC revocation
+fails closed. The manifest permission controls catalog visibility but does not
+grant OpenEverest permissions.

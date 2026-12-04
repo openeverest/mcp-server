@@ -31,6 +31,15 @@ type Client struct {
 	credentials credentialProvider
 }
 
+type APIError struct {
+	StatusCode int
+	Message    string
+}
+
+func (e *APIError) Error() string {
+	return e.Message
+}
+
 func NewClient(cfg config.Config) (*Client, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
@@ -130,11 +139,14 @@ func (c *Client) doRequest(ctx context.Context, method, path string, query url.V
 		return nil, response.StatusCode, fmt.Errorf("OpenEverest response exceeded %d bytes", maxResponseSize)
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return nil, response.StatusCode, fmt.Errorf(
-			"OpenEverest request failed with status %d%s",
-			response.StatusCode,
-			errorMessage(data),
-		)
+		return nil, response.StatusCode, &APIError{
+			StatusCode: response.StatusCode,
+			Message: fmt.Sprintf(
+				"OpenEverest request failed with status %d%s",
+				response.StatusCode,
+				errorMessage(data),
+			),
+		}
 	}
 	return data, response.StatusCode, nil
 }

@@ -19,6 +19,7 @@ import (
 
 	"github.com/openeverest/mcp-server/internal/openeverest"
 	"github.com/openeverest/mcp-server/internal/permission"
+	"github.com/openeverest/mcp-server/internal/plugins"
 )
 
 const Version = "0.1.0-dev"
@@ -115,6 +116,7 @@ func New(client *openeverest.Client, opts ...Option) *mcp.Server {
 		return client.Get(ctx, "/clusters/"+url.PathEscape(in.Cluster)+"/events", query)
 	})
 	addMutationTools(server, client, options.permission)
+	plugins.New(server, client, options.permission).AddDiscoveryTool()
 	return server
 }
 

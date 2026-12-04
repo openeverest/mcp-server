@@ -47,8 +47,8 @@ func TestStdioTransport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tools.Tools) != 8 {
-		t.Fatalf("tool count = %d, want 8", len(tools.Tools))
+	if len(tools.Tools) != 9 {
+		t.Fatalf("tool count = %d, want 9", len(tools.Tools))
 	}
 	result, err := session.CallTool(context.Background(), &mcp.CallToolParams{
 		Name: "clusters.list",

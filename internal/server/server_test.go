@@ -84,6 +84,7 @@ func TestServerListsAndCallsReadOnlyTools(t *testing.T) {
 		"instances.get",
 		"instances.list",
 		"namespaces.list",
+		"plugins.discover",
 		"providers.get",
 		"providers.list",
 	}
@@ -176,30 +177,30 @@ func TestServerPermissionCeilings(t *testing.T) {
 	}{
 		{
 			ceiling: permission.Read,
-			count:   8,
+			count:   9,
 			absent:  []string{"instances.create", "restores.create", "backup_storages.create", "instances.delete"},
 		},
 		{
 			ceiling: permission.Operate,
-			count:   11,
+			count:   12,
 			present: []string{"instances.create"},
 			absent:  []string{"restores.create", "backup_storages.create", "instances.delete"},
 		},
 		{
 			ceiling: permission.Restore,
-			count:   12,
+			count:   13,
 			present: []string{"restores.create"},
 			absent:  []string{"backup_storages.create", "instances.delete"},
 		},
 		{
 			ceiling: permission.Configuration,
-			count:   16,
+			count:   17,
 			present: []string{"backup_storages.create"},
 			absent:  []string{"instances.delete"},
 		},
 		{
 			ceiling: permission.Destructive,
-			count:   21,
+			count:   22,
 			present: []string{"instances.delete"},
 		},
 	}

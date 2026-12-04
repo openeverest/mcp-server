@@ -85,6 +85,7 @@ Read-only tools:
 - `providers.list`, `providers.get`
 - `instances.list`, `instances.get`
 - `events.list`
+- `plugins.discover`
 
 Optional mutation tools include:
 
@@ -98,6 +99,21 @@ Optional mutation tools include:
 All read tools have the MCP `readOnlyHint` annotation. API `401`, `403`, and
 other errors are returned to the client as tool errors; response details that
 could contain secrets are not copied into errors.
+
+## Plugin tools
+
+Call `plugins.discover` with a cluster name to load MCP capabilities from
+enabled, visible plugins. A plugin advertises a manifest at
+`/mcp/manifest.json` on its backend. Discovered tools are namespaced as
+`plugin.<cluster>.<plugin>.<operation>`.
+
+Discovery and every subsequent tool call recheck plugin visibility and
+`plugin/<name>:use` through OpenEverest. Refreshing discovery removes tools
+from plugins that are disabled, hidden, or no longer advertise a manifest.
+Plugin operations above the configured permission ceiling are skipped.
+
+See [the plugin manifest contract](docs/plugin-manifest.md) for the versioned
+format.
 
 ## Run with an MCP client
 

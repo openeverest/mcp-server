@@ -8,13 +8,17 @@ default. OpenEverest remains the authorization authority: the MCP
 server only exposes a safe subset of the API and forwards the caller's token
 on every request.
 
-## Install
+## Install from source
 
 Build the server with Go 1.25 or later:
 
 ```sh
 go build -o openeverest-mcp ./cmd/openeverest-mcp
 ```
+
+Tagged releases contain checksums and archives for Linux, macOS, and Windows
+on amd64 and arm64. A multi-architecture image is published to
+`ghcr.io/openeverest/mcp-server`.
 
 ## Configure
 
@@ -143,4 +147,6 @@ of the MVP. They are tracked separately in issues
 ```sh
 make test
 make build
+make verify
+make release-dist VERSION=dev
 ```

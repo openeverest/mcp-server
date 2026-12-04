@@ -22,7 +22,7 @@ import (
 	"github.com/openeverest/mcp-server/internal/plugins"
 )
 
-const Version = "0.1.0-dev"
+var Version = "0.1.0-dev"
 
 type clusterArgs struct {
 	Cluster string `json:"cluster" jsonschema:"OpenEverest cluster name"`

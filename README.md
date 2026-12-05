@@ -3,18 +3,22 @@
 A Go implementation of a Model Context Protocol (MCP) server for the
 [OpenEverest API](https://github.com/openeverest/openeverest).
 
-The first release is intentionally limited to a local stdio server with
-read-only tools. OpenEverest remains the authorization authority: the MCP
+The server uses a local stdio transport and registers read-only tools by
+default. OpenEverest remains the authorization authority: the MCP
 server only exposes a safe subset of the API and forwards the caller's token
 on every request.
 
-## Install
+## Install from source
 
 Build the server with Go 1.25 or later:
 
 ```sh
 go build -o openeverest-mcp ./cmd/openeverest-mcp
 ```
+
+Tagged releases contain checksums and archives for Linux, macOS, and Windows
+on amd64 and arm64. A multi-architecture image is published to
+`ghcr.io/openeverest/mcp-server`.
 
 ## Configure
 
@@ -48,6 +52,29 @@ Optional settings:
 export OPENEVEREST_REQUEST_TIMEOUT="30s"
 ```
 
+Mutating tools are controlled by `OPENEVEREST_PERMISSION_CEILING`. It defaults
+to `read`. The cumulative values are:
+
+- `read`: list and get existing OpenEverest resources
+- `operate`: create or update instances and create backups
+- `restore`: additionally create restores
+- `configuration`: additionally create or update backup storages and
+  monitoring destinations
+- `destructive`: additionally delete instances, backups, restores, backup
+  storages, and monitoring destinations
+- `admin`: reserved for a future explicitly permissioned plugin escape hatch
+
+For example:
+
+```sh
+export OPENEVEREST_PERMISSION_CEILING="operate"
+```
+
+The ceiling only narrows the catalog. A permitted MCP call can still fail with
+`403` when the bearer identity lacks the corresponding OpenEverest RBAC
+permission. Mutation tools use JSON object `body` inputs and expose
+`destructiveHint` and `idempotentHint` annotations.
+
 Credentials are read from the process environment and are never accepted as
 tool arguments. A refresh token is one-time and may be rotated by OpenEverest;
 the replacement is retained only for the lifetime of the MCP process. Supply
@@ -55,17 +82,42 @@ username/password credentials when restart-safe unattended renewal is needed.
 
 ## Tools
 
-The MVP registers only read-only tools:
+Read-only tools:
 
 - `clusters.list`, `clusters.get`
 - `namespaces.list`
 - `providers.list`, `providers.get`
 - `instances.list`, `instances.get`
 - `events.list`
+- `plugins.discover`
 
-Every tool has the MCP `readOnlyHint` annotation. API `401`, `403`, and other
-errors are returned to the client as tool errors; response details that could
-contain secrets are not copied into errors.
+Optional mutation tools include:
+
+- `instances.create`, `instances.update`, `instances.delete`
+- `backups.create`, `backups.delete`
+- `restores.create`, `restores.delete`
+- `backup_storages.create`, `backup_storages.update`, `backup_storages.delete`
+- `monitoring_destinations.create`, `monitoring_destinations.update`,
+  `monitoring_destinations.delete`
+
+All read tools have the MCP `readOnlyHint` annotation. API `401`, `403`, and
+other errors are returned to the client as tool errors; response details that
+could contain secrets are not copied into errors.
+
+## Plugin tools
+
+Call `plugins.discover` with a cluster name to load MCP capabilities from
+enabled, visible plugins. A plugin advertises a manifest at
+`/mcp/manifest.json` on its backend. Discovered tools are namespaced as
+`plugin.<cluster>.<plugin>.<operation>`.
+
+Discovery and every subsequent tool call recheck plugin visibility and
+`plugin/<name>:use` through OpenEverest. Refreshing discovery removes tools
+from plugins that are disabled, hidden, or no longer advertise a manifest.
+Plugin operations above the configured permission ceiling are skipped.
+
+See [the plugin manifest contract](docs/plugin-manifest.md) for the versioned
+format.
 
 ## Run with an MCP client
 
@@ -95,4 +147,6 @@ of the MVP. They are tracked separately in issues
 ```sh
 make test
 make build
+make verify
+make release-dist VERSION=dev
 ```

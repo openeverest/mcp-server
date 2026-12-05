@@ -36,5 +36,5 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return server.New(client).Run(ctx, &mcp.StdioTransport{})
+	return server.New(client, server.WithPermissionCeiling(cfg.Permission)).Run(ctx, &mcp.StdioTransport{})
 }

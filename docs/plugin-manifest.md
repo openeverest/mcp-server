@@ -56,7 +56,8 @@ traversal, undeclared path parameters, duplicate tool names, or unsupported
 methods. Invalid manifests are rejected as a unit.
 
 Discovery registers only plugins visible through the OpenEverest plugin list
-and permitted through `plugin/<name>:use` or the plugin admin grant. It
-rechecks those conditions for every tool call, so upstream RBAC revocation
-fails closed. The manifest permission controls catalog visibility but does not
-grant OpenEverest permissions.
+that OpenEverest allows the caller to use, as a `usePlugin` self-access review
+answers. It rechecks those conditions for every tool call, so upstream RBAC
+revocation, or a review OpenEverest cannot answer, fails closed. The manifest
+permission controls catalog visibility but does not grant OpenEverest
+permissions.

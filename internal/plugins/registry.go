@@ -16,7 +16,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -41,11 +40,6 @@ type descriptor struct {
 	Version string `json:"version,omitempty"`
 }
 
-type userPermissions struct {
-	Enabled     bool       `json:"enabled"`
-	Permissions [][]string `json:"permissions,omitempty"`
-}
-
 type discoverArgs struct {
 	Cluster string `json:"cluster" jsonschema:"OpenEverest cluster whose visible plugins should be discovered"`
 }
@@ -55,7 +49,10 @@ type discoveryResult struct {
 	Plugins       []string `json:"plugins"`
 	Tools         []string `json:"tools"`
 	SkippedByRBAC []string `json:"skippedByRbac,omitempty"`
-	SkippedAbove  []string `json:"skippedAboveCeiling,omitempty"`
+	// SkippedUnanswered lists the plugins OpenEverest could not say the
+	// caller may use, each with the reason.
+	SkippedUnanswered []string `json:"skippedUnanswered,omitempty"`
+	SkippedAbove      []string `json:"skippedAboveCeiling,omitempty"`
 }
 
 func New(server *mcp.Server, client *openeverest.Client, ceiling permission.Level) *Registry {
@@ -93,23 +90,31 @@ func (r *Registry) Discover(ctx context.Context, cluster string) (discoveryResul
 	if err != nil {
 		return discoveryResult{}, err
 	}
-	permissions, err := r.permissions(ctx)
+	pluginNames := make([]string, 0, len(descriptors))
+	for _, descriptor := range descriptors {
+		if !namePattern.MatchString(descriptor.Name) {
+			return discoveryResult{}, fmt.Errorf("plugin returned invalid name %q", descriptor.Name)
+		}
+		pluginNames = append(pluginNames, descriptor.Name)
+	}
+	access, err := r.pluginAccess(ctx, cluster, pluginNames)
 	if err != nil {
 		return discoveryResult{}, err
 	}
 
 	names := make([]string, 0)
 	skippedByRBAC := make([]string, 0)
+	skippedUnanswered := make([]string, 0)
 	skippedAbove := make([]string, 0)
-	pluginNames := make([]string, 0, len(descriptors))
 	registrations := make([]func(), 0)
 	for _, descriptor := range descriptors {
-		if !namePattern.MatchString(descriptor.Name) {
-			return discoveryResult{}, fmt.Errorf("plugin returned invalid name %q", descriptor.Name)
-		}
-		pluginNames = append(pluginNames, descriptor.Name)
-		if !allowsPlugin(permissions, cluster, descriptor.Name) {
+		switch decision := access[descriptor.Name]; decision.decision {
+		case accessAllowed:
+		case accessDenied:
 			skippedByRBAC = append(skippedByRBAC, descriptor.Name)
+			continue
+		default:
+			skippedUnanswered = append(skippedUnanswered, descriptor.Name+": "+decision.reason)
 			continue
 		}
 		manifest, err := r.manifest(ctx, cluster, descriptor.Name)
@@ -150,13 +155,15 @@ func (r *Registry) Discover(ctx context.Context, cluster string) (discoveryResul
 	sort.Strings(pluginNames)
 	sort.Strings(names)
 	sort.Strings(skippedByRBAC)
+	sort.Strings(skippedUnanswered)
 	sort.Strings(skippedAbove)
 	return discoveryResult{
-		Cluster:       cluster,
-		Plugins:       pluginNames,
-		Tools:         names,
-		SkippedByRBAC: skippedByRBAC,
-		SkippedAbove:  skippedAbove,
+		Cluster:           cluster,
+		Plugins:           pluginNames,
+		Tools:             names,
+		SkippedByRBAC:     skippedByRBAC,
+		SkippedUnanswered: skippedUnanswered,
+		SkippedAbove:      skippedAbove,
 	}, nil
 }
 
@@ -172,22 +179,6 @@ func (r *Registry) listPlugins(ctx context.Context, cluster string) ([]descripto
 	}
 	if err := json.Unmarshal(data, &result); err != nil {
 		return nil, fmt.Errorf("decode plugin list: %w", err)
-	}
-	return result, nil
-}
-
-func (r *Registry) permissions(ctx context.Context) (userPermissions, error) {
-	value, err := r.client.Get(ctx, "/permissions", nil)
-	if err != nil {
-		return userPermissions{}, err
-	}
-	data, err := json.Marshal(value)
-	if err != nil {
-		return userPermissions{}, fmt.Errorf("encode user permissions: %w", err)
-	}
-	var result userPermissions
-	if err := json.Unmarshal(data, &result); err != nil {
-		return userPermissions{}, fmt.Errorf("decode user permissions: %w", err)
 	}
 	return result, nil
 }
@@ -281,14 +272,18 @@ func (r *Registry) authorizePlugin(ctx context.Context, cluster, plugin string) 
 	if !visible {
 		return fmt.Errorf("plugin %q is no longer available in cluster %q", plugin, cluster)
 	}
-	permissions, err := r.permissions(ctx)
+	access, err := r.pluginAccess(ctx, cluster, []string{plugin})
 	if err != nil {
 		return err
 	}
-	if !allowsPlugin(permissions, cluster, plugin) {
+	switch decision := access[plugin]; decision.decision {
+	case accessAllowed:
+		return nil
+	case accessDenied:
 		return fmt.Errorf("OpenEverest denied use of plugin %q", plugin)
+	default:
+		return fmt.Errorf("could not check use of plugin %q: %s", plugin, decision.reason)
 	}
-	return nil
 }
 
 func decodeArguments(raw json.RawMessage, operation Operation) (map[string]any, error) {
@@ -332,37 +327,6 @@ func operationRequest(operation Operation, arguments map[string]any) (string, ur
 		}
 	}
 	return path, query, body, nil
-}
-
-func allowsPlugin(permissions userPermissions, cluster, plugin string) bool {
-	if !permissions.Enabled {
-		return true
-	}
-	for _, policy := range permissions.Permissions {
-		if len(policy) != 4 {
-			continue
-		}
-		resource, action, object := policy[1], policy[2], policy[3]
-		direct := wildcardMatch(resource, "plugin/"+plugin) &&
-			wildcardMatch(action, "use") &&
-			wildcardMatch(object, "*")
-		admin := wildcardMatch(resource, "plugins") &&
-			wildcardMatch(action, "*") &&
-			wildcardMatch(object, cluster+"/"+plugin)
-		if direct || admin {
-			return true
-		}
-	}
-	return false
-}
-
-func wildcardMatch(pattern, value string) bool {
-	parts := strings.Split(pattern, "*")
-	for index := range parts {
-		parts[index] = regexp.QuoteMeta(parts[index])
-	}
-	expression := "^" + strings.Join(parts, ".*") + "$"
-	return regexp.MustCompile(expression).MatchString(value)
 }
 
 func (r *Registry) removeCluster(cluster string) {

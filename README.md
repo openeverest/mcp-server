@@ -111,9 +111,14 @@ enabled, visible plugins. A plugin advertises a manifest at
 `/mcp/manifest.json` on its backend. Discovered tools are namespaced as
 `plugin.<cluster>.<plugin>.<operation>`.
 
-Discovery and every subsequent tool call recheck plugin visibility and
-`plugin/<name>:use` through OpenEverest. Refreshing discovery removes tools
-from plugins that are disabled, hidden, or no longer advertise a manifest.
+Discovery and every subsequent tool call recheck plugin visibility and ask
+OpenEverest whether the caller may use the plugin, with a `usePlugin`
+self-access review item (`plugins:use` on `<cluster>/<plugin>`). An
+OpenEverest without self-access reviews is asked `GET /permissions` instead.
+Plugins OpenEverest denies are listed as `skippedByRbac`, and plugins it could
+not answer for as `skippedUnanswered`, with the reason. Refreshing discovery
+removes tools from plugins that are disabled, hidden, or no longer advertise a
+manifest.
 Plugin operations above the configured permission ceiling are skipped.
 
 See [the plugin manifest contract](docs/plugin-manifest.md) for the versioned

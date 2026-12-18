@@ -11,9 +11,11 @@ package plugins
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -40,12 +42,13 @@ func TestRegistryDiscoversAndRevalidatesPluginTools(t *testing.T) {
 			} else {
 				_, _ = io.WriteString(w, `[]`)
 			}
-		case "/v1/permissions":
-			if allowed.Load() {
-				_, _ = io.WriteString(w, `{"enabled":true,"permissions":[["alice","plugin/search","use","*"]]}`)
-			} else {
-				_, _ = io.WriteString(w, `{"enabled":true,"permissions":[]}`)
-			}
+		case "/v1/self-access-reviews":
+			answerReview(t, w, r, func(reviewItem) string {
+				if allowed.Load() {
+					return `{"decision":"allowed"}`
+				}
+				return `{"decision":"denied"}`
+			})
 		case "/v1/clusters/prod/plugins/search/mcp/manifest.json":
 			_, _ = io.WriteString(w, testManifest)
 		case "/v1/clusters/prod/plugins/search/items/db-1":
@@ -144,8 +147,8 @@ func TestRegistryRequiresPluginUsePermission(t *testing.T) {
 		switch r.URL.Path {
 		case "/v1/clusters/prod/plugins":
 			_, _ = io.WriteString(w, `[{"name":"search"}]`)
-		case "/v1/permissions":
-			_, _ = io.WriteString(w, `{"enabled":true,"permissions":[["alice","plugins","read","prod/search"]]}`)
+		case "/v1/self-access-reviews":
+			answerReview(t, w, r, func(reviewItem) string { return `{"decision":"denied"}` })
 		default:
 			http.NotFound(w, r)
 		}
@@ -170,6 +173,158 @@ func TestRegistryRequiresPluginUsePermission(t *testing.T) {
 		if tool.Name == "plugin.prod.search.lookup" {
 			t.Fatal("plugin without use permission was registered")
 		}
+	}
+}
+
+// An OpenEverest without self-access reviews is asked GET /permissions,
+// whose grants name plugin/<name>.
+func TestRegistryFallsBackToPermissions(t *testing.T) {
+	tests := map[string]http.HandlerFunc{
+		"no review endpoint": http.NotFound,
+		"usePlugin unknown": func(w http.ResponseWriter, r *http.Request) {
+			answerReview(t, w, r, func(reviewItem) string {
+				return `{"decision":"error","error":{"reason":"NotImplemented","field":"operation","message":"unknown operation \"usePlugin\""}}`
+			})
+		},
+		"usePlugin invalid": func(w http.ResponseWriter, r *http.Request) {
+			answerReview(t, w, r, func(reviewItem) string {
+				return `{"decision":"error","error":{"reason":"InvalidRequest","field":"operation","message":"unknown operation \"usePlugin\""}}`
+			})
+		},
+	}
+	for name, reviews := range tests {
+		t.Run(name, func(t *testing.T) {
+			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/v1/clusters/prod/plugins":
+					_, _ = io.WriteString(w, `[{"name":"search"},{"name":"audit"}]`)
+				case "/v1/self-access-reviews":
+					reviews(w, r)
+				case "/v1/permissions":
+					_, _ = io.WriteString(w, `{"enabled":true,"permissions":[["alice","plugin/search","use","*"]]}`)
+				case "/v1/clusters/prod/plugins/search/mcp/manifest.json":
+					_, _ = io.WriteString(w, testManifest)
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer api.Close()
+
+			session, clientSession := newTestSession(t, api.URL, permission.Read)
+			defer session.Close()
+			defer clientSession.Close()
+			got := discover(t, clientSession, "prod")
+			if len(got.Tools) != 1 || got.Tools[0] != "plugin.prod.search.lookup" {
+				t.Fatalf("tools = %v", got.Tools)
+			}
+			if len(got.SkippedByRBAC) != 1 || got.SkippedByRBAC[0] != "audit" {
+				t.Fatalf("skipped by RBAC = %v", got.SkippedByRBAC)
+			}
+		})
+	}
+}
+
+// A plugin OpenEverest could not answer for is skipped with the reason, and
+// its tools refuse calls.
+func TestRegistrySkipsUnansweredPlugins(t *testing.T) {
+	var unavailable atomic.Bool
+	var pluginCalls atomic.Int32
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/clusters/prod/plugins":
+			_, _ = io.WriteString(w, `[{"name":"search"}]`)
+		case "/v1/self-access-reviews":
+			answerReview(t, w, r, func(reviewItem) string {
+				if unavailable.Load() {
+					return `{"decision":"error","error":{"reason":"Unavailable","message":"the policy is not loaded"}}`
+				}
+				return `{"decision":"allowed"}`
+			})
+		case "/v1/clusters/prod/plugins/search/mcp/manifest.json":
+			_, _ = io.WriteString(w, testManifest)
+		case "/v1/clusters/prod/plugins/search/items/db-1":
+			pluginCalls.Add(1)
+			_, _ = io.WriteString(w, `{}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer api.Close()
+
+	session, clientSession := newTestSession(t, api.URL, permission.Read)
+	defer session.Close()
+	defer clientSession.Close()
+	if got := discover(t, clientSession, "prod"); len(got.Tools) != 1 {
+		t.Fatalf("tools = %v", got.Tools)
+	}
+
+	unavailable.Store(true)
+	result, err := clientSession.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "plugin.prod.search.lookup",
+		Arguments: map[string]any{"name": "db-1"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.IsError || pluginCalls.Load() != 0 || !strings.Contains(textContent(result), "the policy is not loaded") {
+		t.Fatalf("unanswered review did not fail closed: %s, calls = %d", textContent(result), pluginCalls.Load())
+	}
+
+	got := discover(t, clientSession, "prod")
+	if len(got.Tools) != 0 || len(got.SkippedByRBAC) != 0 {
+		t.Fatalf("tools = %v, skipped by RBAC = %v", got.Tools, got.SkippedByRBAC)
+	}
+	if len(got.SkippedUnanswered) != 1 || got.SkippedUnanswered[0] != "search: Unavailable: the policy is not loaded" {
+		t.Fatalf("skipped unanswered = %v", got.SkippedUnanswered)
+	}
+}
+
+// Plugins are reviewed in requests of at most maxReviewItems items, each a
+// usePlugin item naming the cluster and the plugin.
+func TestReviewPluginUseChunks(t *testing.T) {
+	var sizes []int
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/self-access-reviews" {
+			http.NotFound(w, r)
+			return
+		}
+		var request reviewRequest
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Error(err)
+		}
+		sizes = append(sizes, len(request.Items))
+		answers := make([]string, 0, len(request.Items))
+		for _, item := range request.Items {
+			if item.Operation != "usePlugin" || item.Params["cluster"] != "prod" || item.Params["name"] != item.ID {
+				t.Errorf("item = %+v", item)
+			}
+			decision := "denied"
+			if strings.HasSuffix(item.ID, "0") {
+				decision = "allowed"
+			}
+			answers = append(answers, `{"id":"`+item.ID+`","decision":"`+decision+`"}`)
+		}
+		_, _ = io.WriteString(w, `{"items":[`+strings.Join(answers, ",")+`]}`)
+	}))
+	defer api.Close()
+
+	client, err := openeverest.NewClient(config.Config{OpenEverestURL: api.URL, AccessToken: "token", RequestTimeout: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plugins := make([]string, 0, 300)
+	for index := range 300 {
+		plugins = append(plugins, fmt.Sprintf("p%d", index))
+	}
+	access, err := New(nil, client, permission.Read).pluginAccess(context.Background(), "prod", plugins)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sizes) != 2 || sizes[0] != maxReviewItems || sizes[1] != 300-maxReviewItems {
+		t.Fatalf("request sizes = %v", sizes)
+	}
+	if access["p10"].decision != accessAllowed || access["p299"].decision != accessDenied || len(access) != 300 {
+		t.Fatalf("access = %v", access)
 	}
 }
 
@@ -204,6 +359,49 @@ func TestAllowsPluginPatterns(t *testing.T) {
 	if !allowsPlugin(permissions, "prod", "search") {
 		t.Fatal("plugin admin permission was rejected")
 	}
+}
+
+// answerReview answers a self-access review request with answer's JSON
+// for each item, given its id.
+func answerReview(t *testing.T, w http.ResponseWriter, r *http.Request, answer func(reviewItem) string) {
+	t.Helper()
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var request reviewRequest
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		t.Error(err)
+	}
+	answers := make([]string, 0, len(request.Items))
+	for _, item := range request.Items {
+		body := strings.TrimPrefix(answer(item), "{")
+		answers = append(answers, `{"id":"`+item.ID+`",`+body)
+	}
+	_, _ = io.WriteString(w, `{"items":[`+strings.Join(answers, ",")+`]}`)
+}
+
+func discover(t *testing.T, clientSession *mcp.ClientSession, cluster string) discoveryResult {
+	t.Helper()
+	result, err := clientSession.CallTool(context.Background(), &mcp.CallToolParams{
+		Name:      "plugins.discover",
+		Arguments: map[string]any{"cluster": cluster},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.IsError {
+		t.Fatalf("discovery failed: %s", textContent(result))
+	}
+	data, err := json.Marshal(result.StructuredContent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got discoveryResult
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	return got
 }
 
 func newTestSession(t *testing.T, serverURL string, ceiling permission.Level) (*mcp.ServerSession, *mcp.ClientSession) {

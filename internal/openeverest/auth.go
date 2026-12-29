@@ -61,9 +61,9 @@ func newCredentialProvider(httpClient *http.Client, tokenURL string, cfg config.
 		tokenURL:     tokenURL,
 		username:     cfg.Username,
 		password:     cfg.Password,
-		accessToken:  cfg.AccessToken,
+		accessToken:  cfg.Token,
 		refreshToken: cfg.RefreshToken,
-		accessExpiry: jwtExpiry(cfg.AccessToken),
+		accessExpiry: jwtExpiry(cfg.Token),
 		now:          time.Now,
 	}
 }

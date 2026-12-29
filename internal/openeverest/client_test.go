@@ -36,7 +36,7 @@ func TestClientUsesAccessTokenAndDecodesResponse(t *testing.T) {
 	defer api.Close()
 
 	client := newTestClient(t, api.URL, config.Config{
-		AccessToken: "initial",
+		Token: "initial",
 	})
 	result, err := client.Get(context.Background(), "/clusters", nil)
 	if err != nil {
@@ -75,7 +75,7 @@ func TestClientReplaysMutationBodyAfterTokenRefresh(t *testing.T) {
 	defer api.Close()
 
 	client := newTestClient(t, api.URL, config.Config{
-		AccessToken:  "stale",
+		Token:        "stale",
 		RefreshToken: "refresh-1",
 	})
 	_, err := client.Request(context.Background(), http.MethodPost,
@@ -116,7 +116,7 @@ func TestClientRefreshesAfterUnauthorized(t *testing.T) {
 	defer api.Close()
 
 	client := newTestClient(t, api.URL, config.Config{
-		AccessToken:  "stale",
+		Token:        "stale",
 		RefreshToken: "refresh-1",
 	})
 	if _, err := client.Get(context.Background(), "/clusters", nil); err != nil {
@@ -197,7 +197,7 @@ func TestClientDoesNotExposeResponseBodyOrTokenInErrors(t *testing.T) {
 	}))
 	defer api.Close()
 
-	client := newTestClient(t, api.URL, config.Config{AccessToken: "very-secret-token"})
+	client := newTestClient(t, api.URL, config.Config{Token: "very-secret-token"})
 	_, err := client.Get(context.Background(), "/clusters", nil)
 	if err == nil {
 		t.Fatal("expected an error")
@@ -210,6 +210,39 @@ func TestClientDoesNotExposeResponseBodyOrTokenInErrors(t *testing.T) {
 	}
 }
 
+// The installers inject OPENEVEREST_URL as the server's base URL, without
+// /v1; a user may also give the API base, with it. Both reach the same API.
+func TestClientAcceptsURLWithOrWithoutAPIVersion(t *testing.T) {
+	tests := []struct {
+		name   string
+		suffix string
+		want   string
+	}{
+		{name: "base URL", suffix: "", want: "/v1/clusters"},
+		{name: "base URL with trailing slash", suffix: "/", want: "/v1/clusters"},
+		{name: "API base", suffix: "/v1", want: "/v1/clusters"},
+		{name: "API base with trailing slash", suffix: "/v1/", want: "/v1/clusters"},
+		{name: "base URL under a path prefix", suffix: "/openeverest", want: "/openeverest/v1/clusters"},
+		{name: "API base under a path prefix", suffix: "/openeverest/v1", want: "/openeverest/v1/clusters"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != test.want {
+					t.Errorf("path = %q, want %q", r.URL.Path, test.want)
+				}
+				_, _ = io.WriteString(w, `{}`)
+			}))
+			defer api.Close()
+
+			client := newTestClient(t, api.URL+test.suffix, config.Config{Token: "token"})
+			if _, err := client.Get(context.Background(), "/clusters", nil); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestClientPreservesEscapedPathSegment(t *testing.T) {
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.EscapedPath() != "/v1/clusters/a%2Fb" {
@@ -219,7 +252,7 @@ func TestClientPreservesEscapedPathSegment(t *testing.T) {
 	}))
 	defer api.Close()
 
-	client := newTestClient(t, api.URL, config.Config{AccessToken: "token"})
+	client := newTestClient(t, api.URL, config.Config{Token: "token"})
 	if _, err := client.Get(context.Background(), "/clusters/a%2Fb", nil); err != nil {
 		t.Fatal(err)
 	}

@@ -19,6 +19,9 @@ import (
 	"github.com/openeverest/mcp-server/internal/permission"
 )
 
+// ManifestVersion is the only plugin MCP manifest version this server
+// accepts. It is experimental: the format may change after OpenEverest
+// 2.0.0, and a later release may accept "v1" alongside it.
 const ManifestVersion = "v1alpha1"
 const ManifestPath = "/mcp/manifest.json"
 
@@ -47,7 +50,10 @@ type Operation struct {
 
 func (m *Manifest) Validate() error {
 	if m.Version != ManifestVersion {
-		return fmt.Errorf("unsupported plugin MCP manifest version %q", m.Version)
+		return fmt.Errorf("unsupported plugin MCP manifest version %q: "+
+			"this server accepts only %q, an experimental version that may "+
+			"change after OpenEverest 2.0.0; a later release may accept "+
+			"\"v1\" alongside it", m.Version, ManifestVersion)
 	}
 	names := map[string]struct{}{}
 	for index := range m.Tools {

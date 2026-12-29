@@ -25,8 +25,9 @@ on amd64 and arm64. A multi-architecture image is published to
 Choose one of these credential modes:
 
 ```sh
-# A bearer token that is already valid for OpenEverest.
-export OPENEVEREST_ACCESS_TOKEN="..."
+# A bearer token that is already valid for OpenEverest: an access token
+# (JWT) or a personal access token.
+export OPENEVEREST_TOKEN="..."
 
 # Long-running mode. The server exchanges a refresh token as required.
 export OPENEVEREST_REFRESH_TOKEN="..."
@@ -36,15 +37,28 @@ export OPENEVEREST_USERNAME="alice"
 export OPENEVEREST_PASSWORD="..."
 ```
 
-Then set the OpenEverest API origin:
+Then set the OpenEverest API server's base URL:
 
 ```sh
-export OPENEVEREST_URL="https://everest.example.com"
+export OPENEVEREST_URL="https://openeverest.example.com"
 ```
 
-`OPENEVEREST_URL` may end in `/v1`. `OPENEVEREST_ACCESS_TOKEN` can be combined
-with a refresh token or username/password credentials so that an expiring JWT
-can be renewed after a `401` response.
+`OPENEVEREST_URL` may end in `/v1`. In a cluster, the in-cluster URL that
+installers give extensions works as it is, for example
+`http://openeverest-server.openeverest-system.svc:8080`. `OPENEVEREST_TOKEN`
+can be combined with a refresh token or username/password credentials so that
+an expiring JWT can be renewed after a `401` response.
+
+`OPENEVEREST_URL`, `OPENEVEREST_TOKEN`, `OPENEVEREST_USERNAME` and
+`OPENEVEREST_PASSWORD` are the names the `openeverest` CLI reads too, from
+OpenEverest's shared
+[environment variable vocabulary](https://github.com/openeverest/openeverest/blob/main/api/contract/ENVIRONMENT.md).
+The other variables on this page are specific to the MCP server.
+
+Earlier releases read the token from `OPENEVEREST_ACCESS_TOKEN`. The server
+now refuses to start when that variable is set, so a configuration written for
+an earlier release does not silently fall back to another credential: rename
+it to `OPENEVEREST_TOKEN`.
 
 Optional settings:
 
@@ -122,7 +136,8 @@ manifest.
 Plugin operations above the configured permission ceiling are skipped.
 
 See [the plugin manifest contract](docs/plugin-manifest.md) for the versioned
-format.
+format. Its version, `v1alpha1`, is experimental and may change after
+OpenEverest 2.0.0; a later release may accept `v1` alongside it.
 
 ## Run with an MCP client
 
@@ -134,8 +149,8 @@ Configure the client to launch the binary over stdio. For example:
     "openeverest": {
       "command": "/absolute/path/to/openeverest-mcp",
       "env": {
-        "OPENEVEREST_URL": "https://everest.example.com",
-        "OPENEVEREST_ACCESS_TOKEN": "..."
+        "OPENEVEREST_URL": "https://openeverest.example.com",
+        "OPENEVEREST_TOKEN": "..."
       }
     }
   }

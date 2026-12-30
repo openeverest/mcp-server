@@ -33,9 +33,18 @@ the MCP server release. Publish the following JSON document at
 The manifest is reached through the existing OpenEverest plugin proxy. The
 proxy base and cluster are not repeated in operation paths.
 
+## Version
+
+`v1alpha1` is experimental. The format may change after OpenEverest 2.0.0,
+so a plugin that publishes it may need updating for a later MCP server
+release. A later release may accept a stable `v1` alongside `v1alpha1`.
+This server accepts only `v1alpha1` and rejects a manifest with any other
+version, naming the version it accepts.
+
 ## Fields
 
-- `version`: currently `v1alpha1`.
+- `version`: `v1alpha1`, the only version accepted today (see
+  [Version](#version)).
 - `name`: a unique operation name for this plugin.
 - `description`: the text exposed to MCP clients.
 - `permission`: one of `read`, `operate`, `restore`, `configuration`,

@@ -308,7 +308,7 @@ func TestReviewPluginUseChunks(t *testing.T) {
 	}))
 	defer api.Close()
 
-	client, err := openeverest.NewClient(config.Config{OpenEverestURL: api.URL, AccessToken: "token", RequestTimeout: time.Second})
+	client, err := openeverest.NewClient(config.Config{OpenEverestURL: api.URL, Token: "token", RequestTimeout: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -408,7 +408,7 @@ func newTestSession(t *testing.T, serverURL string, ceiling permission.Level) (*
 	t.Helper()
 	client, err := openeverest.NewClient(config.Config{
 		OpenEverestURL: serverURL,
-		AccessToken:    "token",
+		Token:          "token",
 		RequestTimeout: time.Second,
 	})
 	if err != nil {
@@ -490,3 +490,24 @@ const testManifest = `{
     }
   ]
 }`
+
+func TestManifestRejectsUnknownVersion(t *testing.T) {
+	for _, version := range []string{"", "v1", "v1beta1"} {
+		manifest := Manifest{Version: version}
+		err := manifest.Validate()
+		if err == nil {
+			t.Fatalf("manifest version %q was accepted", version)
+		}
+		for _, want := range []string{
+			fmt.Sprintf("unsupported plugin MCP manifest version %q", version),
+			`accepts only "v1alpha1"`,
+			"experimental",
+			"may change after OpenEverest 2.0.0",
+			`may accept "v1" alongside it`,
+		} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("version %q: error %q does not contain %q", version, err, want)
+			}
+		}
+	}
+}

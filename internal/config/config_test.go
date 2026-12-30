@@ -15,11 +15,14 @@ import (
 
 func TestFromEnv(t *testing.T) {
 	cfg, err := FromEnv(mapEnv(map[string]string{
-		"OPENEVEREST_URL":          "https://everest.example.test",
-		"OPENEVEREST_ACCESS_TOKEN": "token",
+		"OPENEVEREST_URL":   "https://everest.example.test",
+		"OPENEVEREST_TOKEN": "token",
 	}))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if cfg.Token != "token" {
+		t.Fatalf("Token = %q", cfg.Token)
 	}
 	if cfg.OpenEverestURL != "https://everest.example.test" {
 		t.Fatalf("OpenEverestURL = %q", cfg.OpenEverestURL)
@@ -32,10 +35,55 @@ func TestFromEnv(t *testing.T) {
 	}
 }
 
+// The installers inject OPENEVEREST_URL, the server's in-cluster base URL
+// without /v1, and OPENEVEREST_NAMESPACE. With a credential added, that is
+// enough to start.
+func TestFromEnvAcceptsInstallerVariables(t *testing.T) {
+	cfg, err := FromEnv(mapEnv(map[string]string{
+		"OPENEVEREST_URL":       "http://openeverest-server.openeverest-system.svc:8080",
+		"OPENEVEREST_NAMESPACE": "openeverest-system",
+		"OPENEVEREST_TOKEN":     "openeverest_pat_example",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Token != "openeverest_pat_example" {
+		t.Fatalf("Token = %q", cfg.Token)
+	}
+}
+
+func TestFromEnvRejectsRemovedTokenVariable(t *testing.T) {
+	for name, values := range map[string]map[string]string{
+		"alone": {
+			"OPENEVEREST_URL":          "https://everest.example.test",
+			"OPENEVEREST_ACCESS_TOKEN": "token",
+		},
+		// Even with another credential, an old configuration must not run
+		// on that credential without the token it meant to use.
+		"next to other credentials": {
+			"OPENEVEREST_URL":           "https://everest.example.test",
+			"OPENEVEREST_ACCESS_TOKEN":  "token",
+			"OPENEVEREST_REFRESH_TOKEN": "refresh",
+		},
+		"next to OPENEVEREST_TOKEN": {
+			"OPENEVEREST_URL":          "https://everest.example.test",
+			"OPENEVEREST_ACCESS_TOKEN": "token",
+			"OPENEVEREST_TOKEN":        "token",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := FromEnv(mapEnv(values))
+			if err == nil || !strings.Contains(err.Error(), "set OPENEVEREST_TOKEN instead") {
+				t.Fatalf("error = %v, want error naming OPENEVEREST_TOKEN", err)
+			}
+		})
+	}
+}
+
 func TestFromEnvReadsPermissionCeiling(t *testing.T) {
 	cfg, err := FromEnv(mapEnv(map[string]string{
 		"OPENEVEREST_URL":                "https://everest.example.test",
-		"OPENEVEREST_ACCESS_TOKEN":       "token",
+		"OPENEVEREST_TOKEN":              "token",
 		"OPENEVEREST_PERMISSION_CEILING": "destructive",
 	}))
 	if err != nil {
@@ -61,7 +109,7 @@ func TestFromEnvRejectsInvalidConfiguration(t *testing.T) {
 			values: map[string]string{
 				"OPENEVEREST_URL": "https://everest.example.test",
 			},
-			error: "configure OPENEVEREST_ACCESS_TOKEN",
+			error: "configure OPENEVEREST_TOKEN",
 		},
 		{
 			name: "incomplete password credentials",
@@ -74,8 +122,8 @@ func TestFromEnvRejectsInvalidConfiguration(t *testing.T) {
 		{
 			name: "URL with query",
 			values: map[string]string{
-				"OPENEVEREST_URL":          "https://everest.example.test?token=value",
-				"OPENEVEREST_ACCESS_TOKEN": "token",
+				"OPENEVEREST_URL":   "https://everest.example.test?token=value",
+				"OPENEVEREST_TOKEN": "token",
 			},
 			error: "cannot contain a query",
 		},
@@ -83,7 +131,7 @@ func TestFromEnvRejectsInvalidConfiguration(t *testing.T) {
 			name: "invalid timeout",
 			values: map[string]string{
 				"OPENEVEREST_URL":             "https://everest.example.test",
-				"OPENEVEREST_ACCESS_TOKEN":    "token",
+				"OPENEVEREST_TOKEN":           "token",
 				"OPENEVEREST_REQUEST_TIMEOUT": "forever",
 			},
 			error: "must be a positive duration",
@@ -92,7 +140,7 @@ func TestFromEnvRejectsInvalidConfiguration(t *testing.T) {
 			name: "invalid permission ceiling",
 			values: map[string]string{
 				"OPENEVEREST_URL":                "https://everest.example.test",
-				"OPENEVEREST_ACCESS_TOKEN":       "token",
+				"OPENEVEREST_TOKEN":              "token",
 				"OPENEVEREST_PERMISSION_CEILING": "everything",
 			},
 			error: "unknown OpenEverest permission ceiling",

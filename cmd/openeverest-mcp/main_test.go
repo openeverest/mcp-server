@@ -34,7 +34,7 @@ func TestStdioTransport(t *testing.T) {
 	command.Env = append(os.Environ(),
 		"GO_WANT_STDIO_HELPER=1",
 		"OPENEVEREST_URL="+api.URL,
-		"OPENEVEREST_ACCESS_TOKEN=token",
+		"OPENEVEREST_TOKEN=token",
 	)
 	client := mcp.NewClient(&mcp.Implementation{Name: "stdio-test", Version: "1"}, nil)
 	session, err := client.Connect(context.Background(), &mcp.CommandTransport{Command: command}, nil)

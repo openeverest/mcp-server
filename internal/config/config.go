@@ -17,9 +17,18 @@ import (
 	"github.com/openeverest/mcp-server/internal/permission"
 )
 
+// RemovedTokenEnv is the token variable this server read before it adopted
+// OpenEverest's shared OPENEVEREST_* vocabulary. Setting it is an error, so
+// a configuration written for an older release fails at startup instead of
+// silently falling through to another credential. The check can be removed
+// in a later release.
+const RemovedTokenEnv = "OPENEVEREST_ACCESS_TOKEN"
+
 type Config struct {
 	OpenEverestURL string
-	AccessToken    string
+	// Token is a bearer token OpenEverest accepts: an access token (JWT) or,
+	// where OpenEverest issues them, a personal access token.
+	Token          string
 	RefreshToken   string
 	Username       string
 	Password       string
@@ -28,9 +37,12 @@ type Config struct {
 }
 
 func FromEnv(getenv func(string) string) (Config, error) {
+	if getenv(RemovedTokenEnv) != "" {
+		return Config{}, fmt.Errorf("%s is no longer read: set OPENEVEREST_TOKEN instead", RemovedTokenEnv)
+	}
 	cfg := Config{
 		OpenEverestURL: getenv("OPENEVEREST_URL"),
-		AccessToken:    getenv("OPENEVEREST_ACCESS_TOKEN"),
+		Token:          getenv("OPENEVEREST_TOKEN"),
 		RefreshToken:   getenv("OPENEVEREST_REFRESH_TOKEN"),
 		Username:       getenv("OPENEVEREST_USERNAME"),
 		Password:       getenv("OPENEVEREST_PASSWORD"),
@@ -76,8 +88,8 @@ func (c Config) Validate() error {
 	if (c.Username == "") != (c.Password == "") {
 		return fmt.Errorf("OPENEVEREST_USERNAME and OPENEVEREST_PASSWORD must be configured together")
 	}
-	if c.AccessToken == "" && c.RefreshToken == "" && c.Username == "" {
-		return fmt.Errorf("configure OPENEVEREST_ACCESS_TOKEN, OPENEVEREST_REFRESH_TOKEN, or username and password")
+	if c.Token == "" && c.RefreshToken == "" && c.Username == "" {
+		return fmt.Errorf("configure OPENEVEREST_TOKEN, OPENEVEREST_REFRESH_TOKEN, or OPENEVEREST_USERNAME and OPENEVEREST_PASSWORD")
 	}
 	if c.RequestTimeout < 0 {
 		return fmt.Errorf("request timeout cannot be negative")

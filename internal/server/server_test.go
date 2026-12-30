@@ -43,7 +43,7 @@ func TestServerListsAndCallsReadOnlyTools(t *testing.T) {
 
 	cfg := config.Config{
 		OpenEverestURL: api.URL,
-		AccessToken:    "token",
+		Token:          "token",
 		RequestTimeout: time.Second,
 	}
 	client, err := openeverest.NewClient(cfg)
@@ -123,7 +123,7 @@ func TestServerReturnsUpstreamErrorsAsToolErrors(t *testing.T) {
 	defer api.Close()
 	client, err := openeverest.NewClient(config.Config{
 		OpenEverestURL: api.URL,
-		AccessToken:    "token",
+		Token:          "token",
 		RequestTimeout: time.Second,
 	})
 	if err != nil {
@@ -163,7 +163,7 @@ func TestServerReturnsUpstreamErrorsAsToolErrors(t *testing.T) {
 func TestServerPermissionCeilings(t *testing.T) {
 	client, err := openeverest.NewClient(config.Config{
 		OpenEverestURL: "https://everest.example.test",
-		AccessToken:    "token",
+		Token:          "token",
 		RequestTimeout: time.Second,
 	})
 	if err != nil {
@@ -243,7 +243,7 @@ func TestMutationToolAnnotationsAndRequest(t *testing.T) {
 	defer api.Close()
 	client, err := openeverest.NewClient(config.Config{
 		OpenEverestURL: api.URL,
-		AccessToken:    "token",
+		Token:          "token",
 		RequestTimeout: time.Second,
 	})
 	if err != nil {
